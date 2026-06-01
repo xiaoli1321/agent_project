@@ -83,15 +83,16 @@ function startTypewriter() {
   typewriterTimer = window.setTimeout(tick, TYPEWRITER_CONFIG.initialDelay);
 }
 
-function login() {
+async function login() {
   const nextEmail = email.value.trim();
-  if (!store.validateAccountCredentials(nextEmail, password.value)) {
+  try {
+    await store.loginWithBackend(nextEmail, password.value);
+  } catch {
     loginError.value = 'Account or password is incorrect.';
     return;
   }
   loginError.value = '';
-  store.currentUser.value = nextEmail;
-  router.push('/chat');
+  await router.push('/chat');
 }
 
 onMounted(() => {

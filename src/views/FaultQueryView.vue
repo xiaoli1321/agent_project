@@ -79,14 +79,14 @@ function addCandidate(sn: string) {
   candidates.value = candidates.value.filter(item => item.sn !== device.sn);
 }
 
-function resolveLine(line: string, index: number, autoAddUniqueFuzzy: boolean) {
-  const exact = store.findExactDeviceBySn(line);
+async function resolveLine(line: string, index: number, autoAddUniqueFuzzy: boolean) {
+  const exact = await store.findExactDeviceBySnBackend(line);
   if (exact) {
     addSelectedDevice(exact);
     return;
   }
 
-  const matches = store.searchDeviceMatches(line);
+  const matches = await store.searchDeviceMatchesBackend(line);
   if (!matches.length) {
     pendingLines.value.push({ line, message: `Line ${index + 1}: ${line} was not found.` });
     return;
@@ -106,19 +106,21 @@ function resolveLine(line: string, index: number, autoAddUniqueFuzzy: boolean) {
   candidates.value = matches;
 }
 
-function search() {
+async function search() {
   const lines = parseLines();
   candidates.value = [];
   pendingLines.value = [];
   if (!lines.length) return;
 
   const isMultiLine = lines.length > 1;
-  lines.forEach((line, index) => resolveLine(line, index, isMultiLine));
+  for (const [index, line] of lines.entries()) {
+    await resolveLine(line, index, isMultiLine);
+  }
   snInput.value = '';
 }
 
-function openSingleDevice(device: Device) {
-  store.selectDevice(device.sn);
+async function openSingleDevice(device: Device) {
+  await store.selectDeviceBackend(device.sn);
   router.push({
     name: 'detect',
     params: { sn: device.sn },
@@ -129,10 +131,10 @@ function openSingleDevice(device: Device) {
   });
 }
 
-function runSelected() {
+async function runSelected() {
   if (!selectedDevices.value.length) return;
   if (selectedDevices.value.length === 1) {
-    openSingleDevice(selectedDevices.value[0]);
+    await openSingleDevice(selectedDevices.value[0]);
     return;
   }
 

@@ -1,4 +1,5 @@
 import { computed, ref, watch } from 'vue';
+import { backendApi, clearBackendToken, isBackendAuthenticated } from '@/api/backend';
 import { cloneAccountProfile, MOCK_ACCOUNT_PROFILES, resolveAccountProfile } from '@/mocks/accounts';
 import { CUSTOMER_EMAIL, MOCK_DEVICE_BY_SN, MOCK_DEVICES } from '@/mocks/devices';
 import {
@@ -53,10 +54,12 @@ const searchResults = ref<Device[]>([]);
 const records = ref<DetectRecord[]>(loadStoredRecords());
 const sessions = ref<DetectSession[]>([]);
 const currentUser = ref(loadStoredCurrentUser());
+const backendAccount = ref<AccountProfile | null>(null);
+const backendDashboard = ref<DashboardStats | null>(null);
 const selectedDevice = ref<Device | null>(null);
 const activeThresholdProfile = ref<ThresholdProfile>(loadStoredThresholdProfile());
 
-const currentAccount = computed(() => resolveAccountProfile(currentUser.value));
+const currentAccount = computed(() => backendAccount.value ?? resolveAccountProfile(currentUser.value));
 const canManageThresholds = computed(() => true);
 const visibleRecords = computed(() => {
   const account = currentAccount.value;
@@ -64,10 +67,10 @@ const visibleRecords = computed(() => {
 });
 
 const dashboard = computed<DashboardStats>(() => ({
-  total: visibleRecords.value.length,
-  allowed: visibleRecords.value.filter(record => record.afterSales === 'Replacement Eligible').length,
-  notAllowed: visibleRecords.value.filter(record => record.afterSales === 'Not Eligible').length,
-  pending: visibleRecords.value.filter(record => record.afterSales === 'Under Review').length,
+  total: backendDashboard.value?.total ?? visibleRecords.value.length,
+  allowed: backendDashboard.value?.allowed ?? visibleRecords.value.filter(record => record.afterSales === 'Replacement Eligible').length,
+  notAllowed: backendDashboard.value?.notAllowed ?? visibleRecords.value.filter(record => record.afterSales === 'Not Eligible').length,
+  pending: backendDashboard.value?.pending ?? visibleRecords.value.filter(record => record.afterSales === 'Under Review').length,
 }));
 
 const currentFault = computed(() => selectedDevice.value?.fault);
@@ -143,11 +146,72 @@ function validateAccountCredentials(email: string, password: string): boolean {
   return Boolean(account && account.password === password);
 }
 
+async function loginWithBackend(email: string, password: string): Promise<AccountProfile> {
+  if (import.meta.env.MODE === 'test') {
+    if (!validateAccountCredentials(email, password)) {
+      throw new Error('Invalid credentials');
+    }
+    const account = resolveAccountProfile(email);
+    backendAccount.value = account;
+    currentUser.value = account.email;
+    return account;
+  }
+
+  let account: AccountProfile;
+  try {
+    account = await backendApi.login(email, password);
+  } catch (error) {
+    if (!validateAccountCredentials(email, password)) throw error;
+    account = resolveAccountProfile(email);
+  }
+  backendAccount.value = account;
+  currentUser.value = account.email;
+  void refreshBackendState().catch(() => undefined);
+  return account;
+}
+
+async function refreshBackendState() {
+  if (!isBackendAuthenticated()) return;
+  backendAccount.value = backendAccount.value ?? await backendApi.me();
+  currentUser.value = backendAccount.value.email;
+  const [nextRecords, nextDashboard, nextThreshold] = await Promise.all([
+    backendApi.getRecords(backendAccount.value),
+    backendApi.getStats(),
+    backendApi.currentThreshold(),
+  ]);
+  records.value = nextRecords;
+  backendDashboard.value = nextDashboard;
+  activeThresholdProfile.value = cloneThresholdProfile(nextThreshold);
+}
+
 function selectDevice(sn: string): Device {
   const device = MOCK_DEVICE_BY_SN.get(sn);
   if (!device) throw new Error(`Unknown SN: ${sn}`);
   selectedDevice.value = { ...device };
   return selectedDevice.value;
+}
+
+async function searchDeviceMatchesBackend(query: string): Promise<Device[]> {
+  if (!isBackendAuthenticated()) return searchBySn(query);
+  const matches = await backendApi.searchDevices(query, currentAccount.value.email);
+  searchResults.value = matches;
+  return matches;
+}
+
+async function findExactDeviceBySnBackend(query: string): Promise<Device | undefined> {
+  if (!isBackendAuthenticated()) return findExactDeviceBySn(query);
+  try {
+    return await backendApi.getDevice(query, currentAccount.value.email);
+  } catch {
+    return undefined;
+  }
+}
+
+async function selectDeviceBackend(sn: string): Promise<Device> {
+  if (!isBackendAuthenticated()) return selectDevice(sn);
+  const device = await backendApi.getDevice(sn, currentAccount.value.email);
+  selectedDevice.value = device;
+  return device;
 }
 
 function recordId(sn: string, index: number) {
@@ -504,6 +568,22 @@ function runDetect(sn: string, selectedCategory?: FaultCategory): DetectRecord {
   return appendDetectRecord(device, selectedCategory);
 }
 
+async function runDetectBackend(sn: string, selectedCategory?: FaultCategory, mockImageCount = 0): Promise<DetectRecord> {
+  if (!isBackendAuthenticated()) return runDetect(sn, selectedCategory);
+  const category = selectedCategory ?? selectedDevice.value?.fault.faultCategory ?? 'Data accuracy';
+  selectedDevice.value = await backendApi.getDevice(sn, currentAccount.value.email);
+  const fileIds: string[] = [];
+  for (let index = 0; index < mockImageCount; index += 1) {
+    const file = await backendApi.uploadMockImage(`mock-${sn}-${index + 1}.jpg`);
+    fileIds.push(file.id);
+  }
+  const detection = await backendApi.createDetection(sn, category, fileIds);
+  await refreshBackendState();
+  const record = records.value.find(item => item.id === detection.record_id);
+  if (!record) throw new Error(`Detect record was not returned for ${sn}`);
+  return record;
+}
+
 function runDataDeviationReview(sn: string): DetectRecord {
   const device = MOCK_DEVICE_BY_SN.get(sn);
   if (!device) throw new Error(`Unknown SN: ${sn}`);
@@ -515,6 +595,13 @@ function runDataDeviationReview(sn: string): DetectRecord {
 
 function runMultiDeviceDetect(sns: string[], faultCategory: FaultCategory): DetectRecord[] {
   return sns.map(sn => runDetect(sn, faultCategory));
+}
+
+async function runMultiDeviceDetectBackend(sns: string[], faultCategory: FaultCategory): Promise<DetectRecord[]> {
+  if (!isBackendAuthenticated()) return runMultiDeviceDetect(sns, faultCategory);
+  await backendApi.createBatchDetection(sns, faultCategory);
+  await refreshBackendState();
+  return records.value.filter(record => sns.includes(record.sn));
 }
 
 function restoreDetectRecord(record: DetectRecord): DetectRecord {
@@ -547,7 +634,22 @@ function updateDetectRecordVerdict(recordId: string, input: {
   return updatedRecord;
 }
 
+async function updateDetectRecordVerdictBackend(recordId: string, input: {
+  verdictAdoption: VerdictAdoption;
+  verdictRejectionReason?: string;
+}): Promise<DetectRecord | undefined> {
+  const updated = updateDetectRecordVerdict(recordId, input);
+  if (!isBackendAuthenticated()) return updated;
+  await backendApi.updateFeedback(recordId, input.verdictAdoption, input.verdictRejectionReason ?? '');
+  await refreshBackendState();
+  return updated;
+}
+
 function ensureDefaultDetectRecords(): DetectRecord[] {
+  if (isBackendAuthenticated()) {
+    void refreshBackendState();
+    return records.value;
+  }
   const defaultRecords = buildDefaultDetectRecords();
   const existingIds = new Set(records.value.map(record => record.id));
   const missingDefaults = defaultRecords.filter(record => !existingIds.has(record.id));
@@ -569,6 +671,14 @@ function saveThresholdProfile(input: { rules: ThresholdRules }): ThresholdProfil
   return cloneThresholdProfile(nextProfile);
 }
 
+async function saveThresholdProfileBackend(input: { rules: ThresholdRules }): Promise<ThresholdProfile> {
+  const local = saveThresholdProfile(input);
+  if (!isBackendAuthenticated()) return local;
+  const saved = await backendApi.saveThreshold(local);
+  activeThresholdProfile.value = cloneThresholdProfile(saved);
+  return cloneThresholdProfile(saved);
+}
+
 function resetThresholdProfile(): ThresholdProfile {
   const nextProfile: ThresholdProfile = {
     ...cloneThresholdProfile(defaultThresholdProfile),
@@ -578,6 +688,14 @@ function resetThresholdProfile(): ThresholdProfile {
   activeThresholdProfile.value = nextProfile;
   persistThresholdProfile(nextProfile);
   return cloneThresholdProfile(nextProfile);
+}
+
+async function resetThresholdProfileBackend(): Promise<ThresholdProfile> {
+  if (!isBackendAuthenticated()) return resetThresholdProfile();
+  const reset = await backendApi.resetThreshold();
+  activeThresholdProfile.value = cloneThresholdProfile(reset);
+  persistThresholdProfile(reset);
+  return cloneThresholdProfile(reset);
 }
 
 function resetDemoState() {
@@ -592,6 +710,9 @@ function resetDemoState() {
   } catch {
     // Ignore unavailable demo storage during reset.
   }
+  clearBackendToken();
+  backendAccount.value = null;
+  backendDashboard.value = null;
   selectedDevice.value = null;
   document.documentElement.removeAttribute('data-theme');
   activeThresholdProfile.value = cloneThresholdProfile(defaultThresholdProfile);
@@ -631,19 +752,29 @@ export function useDemoStore() {
     requiresDataDeviationReview,
     resetDemoState,
     resetThresholdProfile,
+    resetThresholdProfileBackend,
     restoreDetectRecord,
     runMultiDeviceDetect,
+    runMultiDeviceDetectBackend,
     runDataDeviationReview,
     runDetect,
+    runDetectBackend,
     startDetectSession,
     updateDetectSession,
     updateDetectRecordVerdict,
+    updateDetectRecordVerdictBackend,
     findExactDeviceBySn,
+    findExactDeviceBySnBackend,
+    loginWithBackend,
+    refreshBackendState,
     saveThresholdProfile,
+    saveThresholdProfileBackend,
     searchDeviceMatches,
+    searchDeviceMatchesBackend,
     searchBySn,
     searchBySnLines,
     selectDevice,
+    selectDeviceBackend,
     validateAccountCredentials,
   };
 }

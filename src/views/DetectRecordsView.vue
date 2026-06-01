@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import DashboardCards from '@/components/records/DashboardCards.vue';
 import { useDemoStore } from '@/composables/useDemoStore';
@@ -33,6 +33,10 @@ const conclusionOptions: Array<{ value: 'all' | DetectRecord['conclusion']; labe
   { value: 'Issue Detected', label: 'Issue Detected' },
   { value: 'No Issue', label: 'No Issue' },
 ];
+
+onMounted(() => {
+  void store.refreshBackendState();
+});
 function parseDayStart(isoDate: string) {
   const d = new Date(`${isoDate}T00:00:00`);
   return Number.isNaN(d.getTime()) ? null : d;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { completeThresholdRules } from '@/composables/thresholdProfile';
 import { useDemoStore } from '@/composables/useDemoStore';
 import type { ThresholdRules } from '@/types/threshold';
@@ -258,6 +258,10 @@ function syncFromActiveProfile() {
 
 watch(store.activeThresholdProfile, syncFromActiveProfile, { immediate: true });
 
+onMounted(() => {
+  void store.refreshBackendState();
+});
+
 const dirty = computed(() => JSON.stringify(form) !== initialSnapshot.value);
 const modalTitle = computed(() => {
   if (!activeModal.value) return '';
@@ -319,14 +323,14 @@ function focusField(key: FieldKey) {
   document.getElementById(`threshold-${key}`)?.focus();
 }
 
-function save() {
+async function save() {
   const invalid = validateAll();
   if (invalid.length) {
     focusField(invalid[0]);
     return;
   }
 
-  store.saveThresholdProfile({ rules: formToRules() });
+  await store.saveThresholdProfileBackend({ rules: formToRules() });
   activeModal.value = {
     kind: 'success',
     title: 'Settings saved',
@@ -338,8 +342,8 @@ function reset() {
   activeModal.value = { kind: 'reset-confirm' };
 }
 
-function confirmReset() {
-  store.resetThresholdProfile();
+async function confirmReset() {
+  await store.resetThresholdProfileBackend();
   activeModal.value = {
     kind: 'success',
     title: 'Settings reset',

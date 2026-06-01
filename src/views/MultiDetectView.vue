@@ -56,14 +56,14 @@ function isOnSelectedPath(device?: Device) {
   return device?.fault.faultCategory === selectedCategory.value;
 }
 
-function advanceSession(sessionId: string) {
+async function advanceSession(sessionId: string) {
   const session = store.sessions.value.find(item => item.id === sessionId);
   if (!session || session.status === 'complete') return;
 
   const currentStepIndex = Math.max(0, batchSteps.indexOf(rowStep(session)));
   const nextStepIndex = currentStepIndex + 1;
   if (nextStepIndex >= batchSteps.length) {
-    const record = store.runDetect(session.sn, selectedCategory.value);
+    const record = await store.runDetectBackend(session.sn, selectedCategory.value);
     store.completeDetectSession(session.id, record);
     clearCompletedTimers();
     return;
@@ -79,7 +79,9 @@ function advanceSession(sessionId: string) {
 function startProcessingTimers() {
   for (const session of sessions.value) {
     if (session.status === 'complete') continue;
-    const timer = window.setInterval(() => advanceSession(session.id), 900);
+    const timer = window.setInterval(() => {
+      void advanceSession(session.id);
+    }, 900);
     timers.push(timer);
   }
 }

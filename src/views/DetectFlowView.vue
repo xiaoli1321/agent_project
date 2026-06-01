@@ -37,7 +37,9 @@ const faultCategories: FaultCategory[] = [
 
 watchEffect(() => {
   if (!store.selectedDevice.value || store.selectedDevice.value.sn !== props.sn) {
-    store.selectDevice(props.sn);
+    void store.selectDeviceBackend(props.sn).catch(() => {
+      store.selectDevice(props.sn);
+    });
   }
 });
 
@@ -85,7 +87,7 @@ function selectVerdictAdopt() {
   rejectComment.value = '';
   rejectSubmitted.value = false;
   if (latestRecord.value) {
-    store.updateDetectRecordVerdict(latestRecord.value.id, {
+    void store.updateDetectRecordVerdictBackend(latestRecord.value.id, {
       verdictAdoption: 'Yes',
       verdictRejectionReason: '',
     });
@@ -103,7 +105,7 @@ function submitVerdictReject() {
   rejectSubmitted.value = true;
   rejectPanelOpen.value = false;
   if (latestRecord.value) {
-    store.updateDetectRecordVerdict(latestRecord.value.id, {
+    void store.updateDetectRecordVerdictBackend(latestRecord.value.id, {
       verdictAdoption: 'No',
       verdictRejectionReason: rejectComment.value.trim(),
     });
@@ -505,10 +507,10 @@ function addDeviationImage() {
   deviationUploadError.value = '';
 }
 
-function completeDetect() {
+async function completeDetect() {
   const record = inaccuracyDeviationMode.value && selectedCategory.value === 'Data accuracy'
-    ? store.runDataDeviationReview(props.sn)
-    : store.runDetect(props.sn, selectedCategory.value);
+    ? await store.runDetectBackend(props.sn, selectedCategory.value, deviationImageCount.value)
+    : await store.runDetectBackend(props.sn, selectedCategory.value, implantPhotoCount.value);
   activeRecordId.value = record.id;
   if (processingSessionId.value) {
     store.completeDetectSession(processingSessionId.value, record);
@@ -536,7 +538,9 @@ function beginProcessingWithSession(sessionId: string) {
       if (processingTimer) window.clearInterval(processingTimer);
       processingTimer = undefined;
       processingComplete.value = true;
-      processingCompletionTimer = window.setTimeout(completeDetect, 800);
+      processingCompletionTimer = window.setTimeout(() => {
+        void completeDetect();
+      }, 800);
     }
   }, 1200);
 }

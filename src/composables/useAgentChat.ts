@@ -1,4 +1,5 @@
 import { computed, ref } from 'vue';
+import { backendApi, isBackendAuthenticated } from '@/api/backend';
 import { useDemoStore } from '@/composables/useDemoStore';
 import { FAULT_CATEGORY_META, faultMetaForCategory } from '@/composables/faultCategories';
 import { streamText } from '@/composables/streamText';
@@ -250,6 +251,27 @@ export function judgeCase(context: string, _attachments: ChatAttachment[] = []):
   };
 }
 
+async function judgeCaseBackend(context: string): Promise<JudgeCaseResult> {
+  if (!isBackendAuthenticated()) {
+    return judgeCase(context);
+  }
+
+  try {
+    const result = await backendApi.classify(context);
+    if (!result.fault_category) return judgeCase(context);
+    const sn = extractSn(context);
+    const device = resolveDevice(sn);
+    const insight = buildInsight(context, result.fault_category, sn, device);
+    return {
+      content: CHAT_AGENT_SCRIPTS.major(CHAT_SCRIPT_BRACKET[result.fault_category]),
+      insight,
+      options: [faultOptionForCategory(result.fault_category)],
+    };
+  } catch {
+    return judgeCase(context);
+  }
+}
+
 function userMessage(content: string): ChatMessage {
   return {
     id: makeId('MSG'),
@@ -313,7 +335,7 @@ async function sendMessage(content: string, _attachments: ChatAttachment[] = [])
 
   isResponding.value = true;
   try {
-    const judgment = judgeCase(context);
+    const judgment = await judgeCaseBackend(context);
     await streamAssistantReply(assistant.id, judgment);
   } finally {
     isResponding.value = false;

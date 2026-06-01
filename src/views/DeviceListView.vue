@@ -30,7 +30,9 @@ const paginationLabel = computed(() => {
 
 watch(query, () => {
   if (query.value) {
-    store.searchBySn(query.value);
+    void store.searchDeviceMatchesBackend(query.value).catch(() => {
+      store.searchBySn(query.value);
+    });
   }
   page.value = 1;
 }, { immediate: true });
@@ -49,8 +51,10 @@ function changePage(delta: number) {
   page.value = next;
 }
 
-function openDevice(sn: string) {
-  store.selectDevice(sn);
+async function openDevice(sn: string) {
+  await store.selectDeviceBackend(sn).catch(() => {
+    store.selectDevice(sn);
+  });
   const device = store.selectedDevice.value;
   const q = query.value;
   router.push({
