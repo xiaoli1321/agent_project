@@ -38,9 +38,9 @@ router = APIRouter()
 
 @router.post("/auth/login", response_model=TokenResponse)
 def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
-    user = db.scalar(select(User).where(User.username == payload.username, User.status == "active"))
+    user = db.scalar(select(User).where(User.email == payload.email))
     if not user or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid username or password")
+        raise HTTPException(status_code=401, detail="Invalid email or password")
     return TokenResponse(access_token=create_access_token(user), user=_user_payload(user))
 
 
@@ -185,5 +185,11 @@ def _batch_response(db: Session, task: BatchTask) -> dict:
 
 
 def _user_payload(user: User) -> dict:
-    return {"id": str(user.id), "email": user.username, "displayName": user.display_name, "dealerId": str(user.dealer_id), "dealerName": user.dealer_name, "organizationName": user.organization_name, "organizationType": user.organization_type, "region": user.region}
-
+    return {
+        "id": str(user.id),
+        "distributor_name": user.distributor_name,
+        "email": user.email,
+        "role": user.role,
+        "created_at": user.created_at,
+        "updated_at": user.updated_at,
+    }

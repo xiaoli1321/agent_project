@@ -1,11 +1,8 @@
-from uuid import UUID
-
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.security import hash_password
 from app.models.tables import StandardVisionCase, ThresholdVersion, User
-
-DEALER_ID = UUID("11111111-1111-1111-1111-111111111111")
 
 DEFAULT_THRESHOLDS = {
     "inaccuracy": {
@@ -21,17 +18,13 @@ DEFAULT_THRESHOLDS = {
 
 
 def seed_database(db: Session) -> None:
-    user = db.scalar(select(User).where(User.username == "christest@sibionics.com"))
+    user = db.scalar(select(User).where(User.email == "christest@sibionics.com"))
     if not user:
         user = User(
-            dealer_id=DEALER_ID,
-            username="christest@sibionics.com",
-            password_hash="password123",
-            display_name="Chris Test",
-            dealer_name="Chris Overseas Dealer",
-            organization_name="Chris Overseas Dealer",
-            organization_type="Distributor",
-            region="A Region",
+            distributor_name="Chris Overseas Dealer",
+            email="christest@sibionics.com",
+            password_hash=hash_password("password123"),
+            role="manager",
         )
         db.add(user)
         db.flush()
@@ -48,4 +41,3 @@ def seed_database(db: Session) -> None:
         ]:
             db.add(StandardVisionCase(id=case_id, subtype=subtype, image_url=f"mock://standard-cases/{case_id}.jpg", description=f"Standard case for {subtype}.", version="case-v1", is_active=True))
     db.commit()
-

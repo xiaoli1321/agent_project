@@ -16,17 +16,16 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[PyUUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
-    dealer_id: Mapped[PyUUID] = mapped_column(UUID(as_uuid=True), index=True)
-    username: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    distributor_name: Mapped[str] = mapped_column(String(100))
+    email: Mapped[str] = mapped_column(String(50), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
-    display_name: Mapped[str] = mapped_column(String(255))
-    dealer_name: Mapped[str] = mapped_column(String(255))
-    organization_name: Mapped[str] = mapped_column(String(255))
-    organization_type: Mapped[str] = mapped_column(String(64))
-    region: Mapped[str] = mapped_column(String(64))
-    status: Mapped[str] = mapped_column(String(32), default="active")
+    role: Mapped[str] = mapped_column(String(50), default="manager")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    @property
+    def dealer_id(self) -> PyUUID:
+        return self.id
 
 
 class ThresholdVersion(Base):
@@ -134,4 +133,3 @@ class VisionAnalysisResult(Base):
     input_file_ids: Mapped[list] = mapped_column(JSONB)
     result: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-

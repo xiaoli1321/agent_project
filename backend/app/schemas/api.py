@@ -1,11 +1,11 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 
 class LoginRequest(BaseModel):
-    username: str
+    email: str = Field(validation_alias=AliasChoices("email", "username"))
     password: str
 
 
@@ -141,4 +141,3 @@ class VisionAnalyzeRequest(BaseModel):
 class VisionAnalyzeResponse(BaseModel):
     id: UUID
     result: dict
-

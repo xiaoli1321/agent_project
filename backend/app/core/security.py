@@ -1,4 +1,7 @@
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from hmac import compare_digest
+from secrets import token_hex
 from uuid import UUID
 
 import jwt
@@ -19,7 +22,7 @@ def create_access_token(user: User) -> str:
     payload = {
         "sub": str(user.id),
         "dealer_id": str(user.dealer_id),
-        "username": user.username,
+        "email": user.email,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=settings.access_token_minutes)).timestamp()),
     }
@@ -27,7 +30,20 @@ def create_access_token(user: User) -> str:
 
 
 def verify_password(plain_password: str, password_hash: str) -> bool:
-    return plain_password == password_hash
+    try:
+        salt, digest = password_hash.split("$", 1)
+    except ValueError:
+        return compare_digest(plain_password, password_hash)
+    return compare_digest(_password_digest(plain_password, salt), digest)
+
+
+def hash_password(plain_password: str) -> str:
+    salt = token_hex(16)
+    return f"{salt}${_password_digest(plain_password, salt)}"
+
+
+def _password_digest(plain_password: str, salt: str) -> str:
+    return sha256(f"{salt}:{plain_password}".encode("utf-8")).hexdigest()
 
 
 def get_current_user(
@@ -41,8 +57,7 @@ def get_current_user(
         user_id = UUID(payload["sub"])
     except Exception as exc:
         raise HTTPException(status_code=401, detail="Invalid token") from exc
-    user = db.scalar(select(User).where(User.id == user_id, User.status == "active"))
+    user = db.scalar(select(User).where(User.id == user_id))
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
     return user
-

@@ -9,13 +9,11 @@ const TOKEN_STORAGE_KEY = 'si-overseas-api-token';
 
 interface BackendUser {
   id: string;
+  distributor_name: string;
   email: string;
-  displayName: string;
-  dealerId: string;
-  dealerName: string;
-  organizationName: string;
-  organizationType: AccountProfile['organizationType'];
-  region: string;
+  role: AccountProfile['role'];
+  created_at: string;
+  updated_at: string;
 }
 
 interface BackendDevice {
@@ -134,13 +132,13 @@ function mapUser(user: BackendUser): AccountProfile {
   return {
     email: user.email,
     password: '',
-    displayName: user.displayName,
-    role: 'manager',
-    dealerId: user.dealerId,
-    dealerName: user.dealerName,
-    organizationName: user.organizationName,
-    organizationType: user.organizationType,
-    region: user.region,
+    displayName: user.distributor_name,
+    role: user.role,
+    dealerId: user.id,
+    dealerName: user.distributor_name,
+    organizationName: user.distributor_name,
+    organizationType: 'Distributor',
+    region: '',
   };
 }
 
@@ -221,10 +219,10 @@ function mapThreshold(row: BackendThreshold): ThresholdProfile {
 }
 
 export const backendApi = {
-  async login(username: string, password: string) {
+  async login(email: string, password: string) {
     const response = await request<{ access_token: string; user: BackendUser }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ email, password }),
     });
     setToken(response.access_token);
     return mapUser(response.user);
@@ -319,4 +317,3 @@ export const backendApi = {
     });
   },
 };
-
