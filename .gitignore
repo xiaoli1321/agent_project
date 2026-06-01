@@ -5,6 +5,11 @@ dist/
 *.tsbuildinfo
 ~$*
 
+# Python backend
+backend/.venv/
+backend/**/__pycache__/
+backend/.pytest_cache/
+
 # Stale transpiled artifacts that should not be deployed
 src/**/*.vue.js
 src/**/*.test.js
